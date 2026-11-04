@@ -640,7 +640,12 @@
         if (errorEl) errorEl.style.display = 'none';
         setLoading(true);
 
-        fetch(CONTACT_ENDPOINT, { method: 'POST', body: new FormData(form), mode: 'no-cors' })
+        var body = new FormData(form);
+        try {
+          if (window.sasageEntry) body.append('entry', JSON.stringify(window.sasageEntry()));
+        } catch (err) { /* 流入元が付かなくても、問い合わせは送る */ }
+
+        fetch(CONTACT_ENDPOINT, { method: 'POST', body: body, mode: 'no-cors' })
           .then(function () {
             form.style.display = 'none';
             if (successEl) successEl.style.display = 'block';

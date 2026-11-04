@@ -71,6 +71,72 @@
   }
 
   /* ============================================================
+     sasageEntry()
+     どこから来たお客様かを覚えておき、送信のときフォームへ渡します。
+
+     GA4は、送信直後にページが閉じられると記録を落とすことがあります。
+     案件ごとの流入元は、この値を回答と一緒に保存して確かめます。
+
+     - 「/」から「/mitsumori/」は別タブで開くので、localStorage に置きます
+     - 広告・SNS・他サイトから来たときは、その時点の値で上書きします
+     - そのまま開いただけのときは、90日以内の値を使い続けます
+     - gclid などの値そのものは保存しません（付いていたことだけ残します）
+     ============================================================ */
+  var ENTRY_KEY = 'sasage_entry';
+  var ENTRY_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
+  var OWN_HOST = /(^|\.)sasagepass\.com$|(^|\.)googleusercontent\.com$|^script\.google\.com$/;
+
+  function externalReferrerHost() {
+    try {
+      if (!document.referrer) return '';
+      var host = new URL(document.referrer).hostname;
+      return OWN_HOST.test(host) ? '' : host.slice(0, 100);
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function readStoredEntry() {
+    try {
+      var stored = JSON.parse(window.localStorage.getItem(ENTRY_KEY));
+      if (!stored || !stored.at) return null;
+      if (Date.now() - new Date(stored.at).getTime() > ENTRY_MAX_AGE_MS) return null;
+      return stored;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function captureEntry() {
+    var params;
+    try { params = new URLSearchParams(window.location.search); } catch (e) { params = null; }
+    function param(name) { return params ? (params.get(name) || '').slice(0, 100) : ''; }
+
+    var source = param('utm_source');
+    var hasGclid = !!param('gclid');
+    var hasFbclid = !!param('fbclid');
+    var ref = externalReferrerHost();
+
+    var stored = readStoredEntry();
+    if (!source && !hasGclid && !hasFbclid && !ref && stored) return stored;
+
+    var entry = {
+      source: source || (hasGclid ? 'google' : hasFbclid ? 'facebook' : ref || '(direct)'),
+      medium: param('utm_medium') || (hasGclid ? 'cpc' : hasFbclid ? 'social' : ref ? 'referral' : '(none)'),
+      campaign: param('utm_campaign'),
+      click: hasGclid ? 'gclid' : hasFbclid ? 'fbclid' : '',
+      ref: ref,
+      landing: window.location.pathname.slice(0, 100),
+      at: new Date().toISOString()
+    };
+    try { window.localStorage.setItem(ENTRY_KEY, JSON.stringify(entry)); } catch (e) { /* 保存できなくてもこのページでは使える */ }
+    return entry;
+  }
+
+  var currentEntry = captureEntry();
+  window.sasageEntry = function () { return currentEntry; };
+
+  /* ============================================================
      sasageTrack(eventName)
      コンバージョンや行動イベントを各媒体へまとめて送ります。
 

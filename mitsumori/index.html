@@ -95,7 +95,6 @@
   <div class="mt-frame-wrap">
     <iframe
       id="estimateFrame"
-      src="https://script.google.com/macros/s/AKfycbwUoYXP1qgqAXsjvYX6YH_BU-nKWgV8AQkop7FG5-_kB-Rp18zZuJqnqbMAF7TlyoLl/exec"
       title="ササゲパス 概算見積もりフォーム"
       loading="eager"
       referrerpolicy="no-referrer-when-downgrade"></iframe>
@@ -103,6 +102,19 @@
 
   <script>
     (function () {
+      // 流入元をフォームのURLに付けて開く。tracking.js が止められていても、フォームは必ず開く
+      var FORM_URL = 'https://script.google.com/macros/s/AKfycbwUoYXP1qgqAXsjvYX6YH_BU-nKWgV8AQkop7FG5-_kB-Rp18zZuJqnqbMAF7TlyoLl/exec';
+      var query = [];
+      try {
+        var entry = window.sasageEntry ? window.sasageEntry() : null;
+        if (entry) {
+          Object.keys(entry).forEach(function (key) {
+            if (entry[key]) query.push('e_' + key + '=' + encodeURIComponent(entry[key]));
+          });
+        }
+      } catch (e) { query = []; }
+      document.getElementById('estimateFrame').src = FORM_URL + (query.length ? '?' + query.join('&') : '');
+
       // GASは自分のHTMLを入れ子のサンドボックスiframeで描画するため、
       // 送信元は script.google.com ではなく *.googleusercontent.com になります。
       // そのため送信元ウィンドウでの一致判定は使えず、オリジンで検証します。
