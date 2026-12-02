@@ -299,7 +299,17 @@ function mailScanFromTrigger() {
   } catch (err) {
     boardLog_('②エラー', 'お客様欄のメモ更新に失敗: ' + err.message);
   }
+  try {
+    boardRelabelContactInquiries_(ss);
+  } catch (err) {
+    boardLog_('②エラー', '問い合わせ窓口の見分けの直しに失敗: ' + err.message);
+  }
   mailScan_({ notify: true });
+  try {
+    mailBillingReminder_(ss);
+  } catch (err) {
+    boardLog_('②エラー', '月末の請求のお知らせに失敗: ' + err.message);
+  }
 }
 
 // ------------------------------------------------------------
@@ -318,6 +328,7 @@ function mailScan_(options) {
   mailBackfillMessageIds_(ss);
   const recorded = mailRecordedMessageIds_(ss);
   const settings = boardGetSettings_(ss);
+  const ours = mailOwnAddresses_(ss);
   const fresh = new Date().getTime() - MAIL_NOTIFY_WITHIN_HOURS * 3600 * 1000;
   let found = 0;
 
@@ -340,6 +351,9 @@ function mailScan_(options) {
       thread.getMessages().forEach(function (message) {
         if (String(message.getFrom() || '').indexOf(customer.email) < 0) return;
         if (recorded[message.getId()]) return;
+        // **こちらが出したメールを、お客様のメールとして記録しない。**
+        // 通知メールが1件の受信として並び、一覧が見づらくなっていた
+        if (mailIsFromUs_(message, ours) || mailIsOwnNotice_(message)) return;
         incoming.push({ thread: thread, message: message });
       });
     });
@@ -381,7 +395,7 @@ function mailScan_(options) {
         // 取りこぼしていた過去のメールをまとめて記録する場合があるため、
         // 通知するのは届いたばかりのものだけにする
         if (notify && message.getDate().getTime() >= fresh) {
-          mailNotify_(ss, settings, customer, message, body);
+          mailNotify_(ss, settings, customer, message, body, ours);
         }
         found++;
       } catch (err) {
@@ -496,9 +510,20 @@ function mailRecordedMessageIds_(ss) {
   return ids;
 }
 
-/** 新着を知らせる。返信案は載せず、届いたメールの中身だけを伝える。 */
-function mailNotify_(ss, settings, customer, message, received) {
-  const to = String(settings['通知先メールアドレス'] || '').trim();
+/**
+ * 新着を知らせる。返信案は載せず、届いたメールの中身だけを伝える。
+ *
+ * **お客様のメールが届いた受信箱へは送らない。** 同じ受信箱に通知が並ぶだけで、
+ * 届いたメールそのものを見れば足りる。通知先がこちらのアドレス
+ * （sasagepass@ や info@ などのエイリアス）だけなら、何も送らない。
+ */
+function mailNotify_(ss, settings, customer, message, received, ours) {
+  const own = ours || mailOwnAddresses_(ss);
+  const to = String(settings['通知先メールアドレス'] || '')
+    .split(/[,、\s]+/)
+    .map(function (a) { return a.trim(); })
+    .filter(function (a) { return a && own.indexOf(a.toLowerCase()) < 0; })
+    .join(',');
   if (!to) return;
   const who = customer.company || customer.name || customer.email;
   const body = [
@@ -776,6 +801,21 @@ function mailOwnAddresses_(ss) {
   return list.filter(function (a) { return a; });
 }
 
+/** こちらのアドレスから出したメールか。 */
+function mailIsFromUs_(message, ours) {
+  const from = String(message.getFrom() || '').toLowerCase();
+  return (ours || []).some(function (address) { return address && from.indexOf(address) >= 0; });
+}
+
+/**
+ * システムが自分宛てに送った通知か。**やりとりの一覧には出さない。**
+ * お客様とのやりとりではないのに、1件のメールとして並んでいた。
+ */
+const MAIL_OWN_NOTICE_SUBJECT = /^(【要対応】|【要確認】|【今日やること】|【請求書を送る】|サイトからのお問い合わせ（)/;
+function mailIsOwnNotice_(message) {
+  return MAIL_OWN_NOTICE_SUBJECT.test(String(message.getSubject() || '').trim());
+}
+
 /** 確認画面に表示する、お客様から届いたメールの全文。 */
 /**
  * 確認画面に出す「お客様のメール」。
@@ -823,7 +863,9 @@ function mailStoredMessage_(row) {
       ? Utilities.formatDate(when, Session.getScriptTimeZone(), 'yyyy/MM/dd HH:mm')
       : '';
     return {
-      text: (at ? at + '　' : '') + 'フォームからの回答\n' +
+      text: (at ? at + '　' : '') +
+        (String(values[BOARD_MAIL_COL.subject - 1] || '').indexOf('問い合わせ窓口') >= 0
+          ? '問い合わせ窓口からのお問い合わせ' : '見積もりフォームからの回答') + '\n' +
         '件名: ' + String(values[BOARD_MAIL_COL.subject - 1] || '') + '\n' +
         '────────────────────\n' +
         (stored || '(本文を取得できませんでした)')
@@ -905,6 +947,7 @@ function mailBuildHistory_(row) {
       const id = message.getId();
       if (seen[id]) return;
       seen[id] = true;
+      if (mailIsOwnNotice_(message)) return;
       const incoming = String(message.getFrom() || '').indexOf(email) >= 0;
       out.push({
         at: message.getDate().getTime(),
@@ -1574,6 +1617,70 @@ function mailMorningDigest_(ss) {
   return true;
 }
 
+/**
+ * 月末の3日前に「請求書を送る」ことを知らせる。**月に1回だけ。**
+ *
+ * 請求書は「今月の請求書を作成」を押さないと作られない。押し忘れると
+ * 1か月まるごと請求が遅れるため、締めの前に思い出せるようにする。
+ * その日に自動確認が止まっていても、月末までに動けば遅れて届く。
+ * 時刻は「朝のまとめメールの時刻」に合わせる（空なら9時）。
+ */
+const MAIL_BILLING_REMIND_PROP = 'BILLING_REMIND_SENT_MONTH';
+const MAIL_BILLING_REMIND_DAYS_BEFORE = 3;
+
+function mailBillingReminder_(ss, now) {
+  const settings = boardGetSettings_(ss);
+  const to = String(settings['通知先メールアドレス'] || '').trim();
+  if (!to) return false;
+
+  const at = now || new Date();
+  const tz = Session.getScriptTimeZone();
+  const lastDay = new Date(at.getFullYear(), at.getMonth() + 1, 0).getDate();
+  const remindDay = lastDay - MAIL_BILLING_REMIND_DAYS_BEFORE;
+  if (at.getDate() < remindDay) return false;
+
+  const hourText = String(settings['朝のまとめメールの時刻'] || '').trim();
+  const hour = hourText !== '' && Number(hourText) >= 0 && Number(hourText) <= 23 ? Number(hourText) : 9;
+  if (at.getDate() === remindDay && Number(Utilities.formatDate(at, tz, 'H')) < hour) return false;
+
+  const monthKey = Utilities.formatDate(at, tz, 'yyyy-MM');
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty(MAIL_BILLING_REMIND_PROP) === monthKey) return false;
+  // 送れても送れなくても今月はここまで。10分おきに何通も届かないように
+  props.setProperty(MAIL_BILLING_REMIND_PROP, monthKey);
+
+  const month = squareBillingMonth_(at);
+  const NL = String.fromCharCode(10);
+  const body = [
+    '月末が近づきました。今月分の請求書を作成して送ってください。',
+    '',
+    '■ 手順',
+    '　1. スプレッドシートのメニュー「ササゲパス」→「今月の請求書を作成」',
+    '　2. Squareの画面で内容を確かめて送信',
+    '　支払い期限：' + Utilities.formatDate(month.due, tz, 'yyyy年M月d日'),
+    '',
+    squareBillablePreviewText_(ss),
+    '',
+    '案件ボード：',
+    ss.getUrl()
+  ].join(NL);
+
+  try {
+    MailApp.sendEmail({
+      to: to,
+      subject: '【請求書を送る】' + (month.month + 1) + '月分の請求書を作成・送信してください（' +
+        (at.getMonth() + 1) + '/' + lastDay + 'まで）',
+      body: body,
+      name: 'ササゲパス業務ボード'
+    });
+  } catch (err) {
+    boardLog_('請求', '月末の請求のお知らせを送れませんでした: ' + err.message);
+    return false;
+  }
+  boardLog_('請求', '月末の請求のお知らせを送りました（' + monthKey + '）');
+  return true;
+}
+
 /** 発送の催促を送る日数。「5, 10」のように設定から読む。 */
 function mailRemindDays_(settings) {
   return String(settings['発送待ちリマインド日数'] || '')
@@ -2027,7 +2134,8 @@ function mailGenerateReply_(apiKey, ctx) {
     '会社名: ' + (ctx.customer.company || '（未登録）'),
     '担当者名: ' + (ctx.customer.name || '（未登録）'),
     '',
-    '【お客様からの内容（メールのやりとり、またはフォーム回答）】',
+    '【お客様からの内容（メールのやりとり、または見積もりフォーム・問い合わせ窓口への記入）】',
+    '※ 問い合わせ窓口からのお客様は見積もりフォームを使っていない。「見積もりフォームより」と書かないこと。',
     ctx.thread,
     '',
     ctx.instructions ? '【担当者が過去に出した修正指示。今回も反映すること】\n' + ctx.instructions + '\n' : '',
@@ -2136,6 +2244,7 @@ function mailFindCaseSummary_(ss, customerId) {
 function mailBuildThreadText_(messages) {
   const parts = [];
   messages.forEach(function (message) {
+    if (mailIsOwnNotice_(message)) return;
     const body = message.getPlainBody()
       .replace(/^>.*$/gm, '')
       .replace(/\n{3,}/g, '\n\n')

@@ -540,6 +540,7 @@ function onOpen() {
   ui.createMenu('ササゲパス')
     .addItem('対応を選ぶ', 'mailOpenReviewPanel')
     .addItem('新着を今すぐ確認する', 'mailCheckNow')
+    .addItem('今月の請求に入る返送を確認する', 'squarePreviewMonthlyInvoices')
     .addItem('今月の請求書を作成', 'squareCreateMonthlyInvoices')
     .addSeparator()
     .addSubMenu(ui.createMenu('別途対応メニュー')
@@ -612,6 +613,11 @@ function boardSetup() {
     boardFillMissingCompanyOnce_(ss);
   } catch (err) {
     boardLog_('②エラー', '屋号の補いに失敗: ' + err.message);
+  }
+  try {
+    boardRelabelContactInquiries_(ss);
+  } catch (err) {
+    boardLog_('②エラー', '問い合わせ窓口の見分けの直しに失敗: ' + err.message);
   }
   try {
     boardClearForeignMailCells_(ss);
@@ -5067,7 +5073,7 @@ function boardImportResponses_(ss) {
       date: boardParseDate_(pick('date')) || pick('date') || new Date(),
       customerId: customerId,
       from: email,
-      subject: 'フォームからのお問い合わせ',
+      subject: boardInquirySubject_(detail),
       summary: boardFormatInquiry_(pick, detail),
       aiFirst: '',
       finalText: '',
@@ -5113,12 +5119,18 @@ function boardBackfillInquiryMails_(ss, source, col) {
     if (!customer || !boardIsEmail_(customer.email)) return;
 
     const sourceRow = Number(row[BOARD_COL.sourceRow - 1] || 0);
-    let summary = '見積もりフォームに回答がありました。';
+    const caseDetail = String(row[BOARD_COL.detail - 1] || '').trim();
+    let summary = boardIsContactIntake_(caseDetail)
+      ? BOARD_CONTACT_HEADLINE
+      : BOARD_ESTIMATE_HEADLINE;
+    let subject = boardInquirySubject_(caseDetail);
     let formDate = null;
     if (sourceRow >= 2 && sourceRow <= source.getLastRow()) {
       const values = source.getRange(sourceRow, 1, 1, source.getLastColumn()).getValues()[0];
       const pick = function (key) { return col[key] >= 0 ? values[col[key]] : ''; };
-      summary = boardFormatInquiry_(pick, String(pick('detail') || '').trim());
+      const detail = String(pick('detail') || '').trim();
+      summary = boardFormatInquiry_(pick, detail);
+      subject = boardInquirySubject_(detail);
       formDate = boardParseDate_(pick('date')) || pick('date') || null;
     }
 
@@ -5126,7 +5138,7 @@ function boardBackfillInquiryMails_(ss, source, col) {
       date: formDate || new Date(),
       customerId: customerId,
       from: customer.email,
-      subject: 'フォームからのお問い合わせ',
+      subject: subject,
       summary: summary,
       aiFirst: '',
       finalText: '',
@@ -5309,13 +5321,83 @@ function boardFillInquiryFromForm_(ss) {
   return filled;
 }
 
+/**
+ * 取り込み元の見分け。**問い合わせ窓口と見積もりフォームを取り違えない。**
+ *
+ * どちらも同じ Responses タブに入るため、以前はすべて「見積もりフォームに
+ * 回答がありました」と記録していた。問い合わせ窓口のお客様は見積もりを
+ * していないのに、返信案まで「見積もりフォームより〜」で始まっていた。
+ * 問い合わせ窓口（gas/contact-form）は依頼内容の先頭に必ずこの印を付ける。
+ */
+const BOARD_CONTACT_PREFIX = '問い合わせ窓口より：';
+const BOARD_CONTACT_HEADLINE = 'サイトの問い合わせ窓口からお問い合わせがありました。（見積もりフォームではありません）';
+const BOARD_ESTIMATE_HEADLINE = '見積もりフォームに回答がありました。';
+const BOARD_CONTACT_SUBJECT = '問い合わせ窓口からのお問い合わせ';
+const BOARD_ESTIMATE_SUBJECT = '見積もりフォームからのお問い合わせ';
+
+function boardIsContactIntake_(detail) {
+  return String(detail || '').trim().indexOf(BOARD_CONTACT_PREFIX) === 0;
+}
+
+/** 問い合わせ窓口の印を外した、ご希望のサービス名。 */
+function boardStripContactPrefix_(detail) {
+  const text = String(detail == null ? '' : detail);
+  return boardIsContactIntake_(text) ? text.trim().slice(BOARD_CONTACT_PREFIX.length).trim() : text;
+}
+
+function boardInquirySubject_(detail) {
+  return boardIsContactIntake_(detail) ? BOARD_CONTACT_SUBJECT : BOARD_ESTIMATE_SUBJECT;
+}
+
+/**
+ * すでに記録した問い合わせ窓口の行を、見積もりフォーム扱いから直す。
+ * 何度呼んでも同じ結果になる（直し済みの行は印が消えているので拾わない）。
+ */
+function boardRelabelContactInquiries_(ss) {
+  const sheet = ss.getSheetByName(BOARD_SHEET_MAILS);
+  if (!sheet || sheet.getLastRow() < 2) return 0;
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, BOARD_MAIL_HEADERS.length).getValues();
+  let fixed = 0;
+  rows.forEach(function (row, i) {
+    // メールから作った行には触らない。フォームの回答から作った行だけ
+    if (String(row[BOARD_MAIL_COL.messageId - 1] || '').trim()) return;
+    const subject = String(row[BOARD_MAIL_COL.subject - 1] || '');
+    const summary = String(row[BOARD_MAIL_COL.summary - 1] || '');
+    if (subject !== 'フォームからのお問い合わせ') return;
+
+    const contact = summary.indexOf('【選択された内容】\n' + BOARD_CONTACT_PREFIX) >= 0;
+    if (contact) {
+      const text = summary
+        .replace(BOARD_ESTIMATE_HEADLINE, BOARD_CONTACT_HEADLINE)
+        .replace('【お問い合わせ内容・ご要望】', '【お問い合わせ内容】')
+        .replace('【選択された内容】\n' + BOARD_CONTACT_PREFIX, '【ご希望のサービス】\n');
+      sheet.getRange(i + 2, BOARD_MAIL_COL.summary).setValue(text);
+    }
+    sheet.getRange(i + 2, BOARD_MAIL_COL.subject).setValue(contact ? BOARD_CONTACT_SUBJECT : BOARD_ESTIMATE_SUBJECT);
+    fixed++;
+  });
+  if (fixed > 0) boardLog_('移行', 'フォームから作った ' + fixed + ' 件の件名を、問い合わせ窓口と見積もりフォームに分けました');
+  return fixed;
+}
+
 /** フォーム回答の内容を、確認画面に出すための文章にまとめる。 */
 function boardFormatInquiry_(pick, detail) {
   const inquiry = String(pick('inquiry') || '').trim();
+  if (boardIsContactIntake_(detail)) {
+    return [
+      BOARD_CONTACT_HEADLINE,
+      '',
+      '【お問い合わせ内容】',
+      inquiry || '（記入なし）',
+      '',
+      '【ご希望のサービス】',
+      boardStripContactPrefix_(detail) || '（未選択）'
+    ].join('\n');
+  }
   const monthly = String(pick('monthly') || '').trim();
   const unitPrice = String(pick('unitPrice') || '').trim();
   return [
-    '見積もりフォームに回答がありました。',
+    BOARD_ESTIMATE_HEADLINE,
     '',
     '【お問い合わせ内容・ご要望】',
     inquiry || '（記入なし）',
@@ -6605,6 +6687,13 @@ function boardBuildTemplateText_(ss, caseRow, templateId, extra) {
   vars['点数'] = typed !== '' ? typed : qty;
 
   let body = String(tpl.body || '');
+  // **問い合わせ窓口のお客様に「見積もりフォームより」と書かない。**
+  // 依頼内容の印（問い合わせ窓口より：）も、お客様に見せるものではない
+  if (boardIsContactIntake_(vars['依頼内容'])) {
+    body = body.replace(/(概算)?見積もりフォームより/g, 'ホームページのお問い合わせ窓口より');
+    vars['依頼内容'] = boardStripContactPrefix_(vars['依頼内容']);
+    vars['依頼内容（料金なし）'] = boardStripContactPrefix_(vars['依頼内容（料金なし）']);
+  }
   // 中身が無い項目は、見出しごと行を消す
   Object.keys(vars).forEach(function (key) {
     if (String(vars[key] == null ? '' : vars[key]).trim()) return;

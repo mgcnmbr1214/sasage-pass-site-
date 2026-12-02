@@ -1203,6 +1203,49 @@ function squareBillingMonth_(today) {
   };
 }
 
+/**
+ * いま「今月の請求書を作成」を押したら請求に入る返送の一覧（文章）。
+ * 何も作らない・Squareにも問い合わせない。月末のお知らせと確認メニューで使う。
+ */
+function squareBillablePreviewText_(ss) {
+  const groups = squareCollectBillable_(ss);
+  const ids = Object.keys(groups);
+  const lines = ['■ いま請求に入る返送（' + ids.length + ' 名）'];
+  if (ids.length === 0) {
+    lines.push('　なし');
+  }
+  ids.forEach(function (customerId) {
+    const group = groups[customerId];
+    let qty = 0;
+    let amount = 0;
+    const items = group.items.map(function (item) {
+      const sub = item.qty * item.unitPrice + item.flatAdjust;
+      qty += item.qty;
+      amount += sub;
+      return '　　' + item.caseId + '　' + boardFormatDate_(item.date) + ' 返送　' +
+        item.qty + '点 × ' + item.unitPrice + '円' +
+        (item.flatAdjust ? '　調整 ' + item.flatAdjust + '円' : '');
+    });
+    lines.push('　' + customerId + '　' + (group.customer || '') + '　計 ' + qty + '点　' + squareYen_(amount));
+    items.forEach(function (line) { lines.push(line); });
+  });
+  lines.push('');
+  lines.push('※ 返送履歴の状態が「送信済」の返送だけが入ります。');
+  lines.push('　「返送開始のお知らせ」をまだ送っていない案件は、送った時点で対象になります。');
+  lines.push('※ カードが未登録のお客様は、作成時に飛ばされます。');
+  return lines.join(String.fromCharCode(10));
+}
+
+/** メニュー：請求書を作る前に、何が請求に入るかだけを見る。 */
+function squarePreviewMonthlyInvoices() {
+  boardUseCurrentColumns_();
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const month = squareBillingMonth_(new Date());
+  SpreadsheetApp.getUi().alert('今月の請求に入る返送',
+    month.label + '（いま作成した場合）' + String.fromCharCode(10, 10) + squareBillablePreviewText_(ss),
+    SpreadsheetApp.getUi().ButtonSet.OK);
+}
+
 /** 未請求（送信済）の返送を、お客様ごとにまとめる。 */
 function squareCollectBillable_(ss) {
   const sheet = ss.getSheetByName(BOARD_SHEET_SHIPMENTS);
