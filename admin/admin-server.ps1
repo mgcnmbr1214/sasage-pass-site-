@@ -20,6 +20,7 @@ $GroupMap = [ordered]@{
     "svc-photo"       = "サービス：撮影"
     "svc-measurement" = "サービス：採寸"
     "svc-listing"     = "サービス：出品"
+    "svc-other"       = "サービス：その他のご要望"
     "price"           = "料金表"
     "faq"             = "Q&A"
     "company"         = "会社概要"
