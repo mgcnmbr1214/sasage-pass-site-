@@ -500,7 +500,9 @@ html { scroll-padding-top: var(--header-h); }
 .footer { background: var(--ink); color: rgba(255,255,255,.7); padding: 28px 0; }
 .footer-inner { display: flex; align-items: center; gap: 20px; font-size: 12.5px; max-width: 1160px; padding: 0 40px; }
 .footer-logo-img { width: 140px; height: 32px; object-fit: cover; object-position: center 32%; filter: brightness(0) invert(1); opacity: .8; }
-.footer-copy { margin-left: auto; color: rgba(255,255,255,.45); }
+.footer-link { margin-left: auto; color: rgba(255,255,255,.7); text-decoration: none; }
+.footer-link:hover { color: #fff; text-decoration: underline; }
+.footer-copy { color: rgba(255,255,255,.45); }
 
 /* =============================================
    スマホ
@@ -604,7 +606,8 @@ html { scroll-padding-top: var(--header-h); }
   .lp-company div { grid-template-columns: 1fr; gap: 2px; font-size: 12.5px; }
 
   .footer-inner { flex-wrap: wrap; gap: 6px 14px; padding: 0 16px; }
-  .footer-copy { margin-left: 0; width: 100%; }
+  .footer-link { margin-left: 0; }
+  .footer-copy { width: 100%; }
 }
 
 /* =============================================
