@@ -699,3 +699,29 @@ body { line-break: strict; }
 #svc-cleaning-plus .lp-ruled { margin: 10px 0 10px; }
 @media (max-width: 768px) { .lp-clean-t { font-size: 14px; } }
 .nw { white-space: nowrap; }
+
+/* =============================================
+   ご依頼フォームの紹介（ご利用の流れの下）
+   ============================================= */
+.lp-order { margin-top: 56px; padding: 38px 40px 40px; background: var(--paper); border: 1.5px solid var(--ink); }
+.lp-order-tag { display: inline-block; background: var(--orange); color: #fff; font-size: 12.5px; font-weight: 800; padding: 3px 11px; margin-bottom: 12px; }
+.lp-order h3 { font-size: 24px; font-weight: 900; line-height: 1.45; text-wrap: balance; word-break: auto-phrase; }
+.lp-order h3 strong { font-weight: 900; background: linear-gradient(transparent 62%, #FFD9C7 62%); }
+.lp-order-lead { font-size: 14px; line-height: 1.85; color: #3d3a35; margin-top: 10px; text-wrap: pretty; word-break: auto-phrase; }
+.lp-order-list { list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px; margin-top: 28px; }
+.lp-order-shot { position: relative; aspect-ratio: 1 / 1.09; overflow: hidden; background: #fff; border: 1.5px solid var(--ink); box-shadow: 0 8px 18px rgba(10,20,70,.14); }
+.lp-order-shot img { width: 100%; height: auto; }
+.lp-order-shot span { position: absolute; top: 0; right: 0; background: var(--ink); color: #fff; font-family: var(--mono); font-size: 10.5px; letter-spacing: .12em; padding: 3px 9px; }
+.lp-order-list h4 { font-size: 17px; font-weight: 900; margin-top: 14px; }
+.lp-order-list h4 b { font-family: var(--mono); font-weight: 600; color: var(--orange); margin-right: 8px; }
+.lp-order-list li > p { font-size: 13px; line-height: 1.75; color: #3d3a35; margin-top: 3px; text-wrap: pretty; word-break: auto-phrase; }
+@media (max-width: 768px) {
+  .lp-order { margin-top: 30px; padding: 24px 18px 26px; }
+  .lp-order h3 { font-size: 19px; }
+  .lp-order-lead { font-size: 13.5px; }
+  /* 横に送って見る。次の画面の端が見えるので、続きがあると分かる */
+  .lp-order-list { display: flex; overflow-x: auto; gap: 14px; margin: 20px -18px 0; padding: 0 18px 10px; scroll-padding-left: 18px; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+  .lp-order-list li { flex: 0 0 236px; scroll-snap-align: start; }
+  .lp-order-shot { aspect-ratio: 1 / 1.23; }
+  .lp-order-list h4 { font-size: 15.5px; }
+}
