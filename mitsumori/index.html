@@ -113,6 +113,9 @@
           });
         }
       } catch (e) { query = []; }
+      // ?open=photo_large … そのメニューの項目を開いた状態で見せる（依頼フォームのお知らせから）
+      var open = /[?&]open=([a-z0-9_]+)/.exec(location.search);
+      if (open) query.push('open=' + open[1]);
       document.getElementById('estimateFrame').src = FORM_URL + (query.length ? '?' + query.join('&') : '');
 
       // GASは自分のHTMLを入れ子のサンドボックスiframeで描画するため、
